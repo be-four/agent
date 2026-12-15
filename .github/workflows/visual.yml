@@ -1,0 +1,35 @@
+name: NEURALIS visual smoke
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/src/main/assets/**'
+      - 'graphics/**'
+      - '.github/workflows/visual.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bundle graphics and install browser test
+        run: |
+          npm install --prefix graphics --no-audit --no-fund
+          npm run --prefix graphics bundle
+          npm install --prefix graphics --no-save --no-audit --no-fund playwright@1.56.1
+          cd graphics
+          npx playwright install --with-deps chromium
+      - name: Render and validate scene and five camera images
+        run: node graphics/smoke.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: NEURALIS-visual-test
+          path: visual-output/
+          if-no-files-found: ignore
