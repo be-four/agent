@@ -121,7 +121,7 @@ class Experiment:
     def __init__(self, cfg, directory, brain=gemini):
         self.cfg = cfg
         self.brain = brain
-        self.seed = int(cfg.get("seed") or secrets.randbits(48))
+        self.seed = int(cfg["seed"]) if cfg.get("seed") is not None else secrets.randbits(48)
         self.rng = random.Random(self.seed)
         self.root = Path(directory)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -131,6 +131,7 @@ class Experiment:
         self.agents = []
         self.weather = {"source": "procedural", "temperature": 22, "rain": 0, "wind": 5}
         self.hazard = "clear"
+        self.manual_next = False
         self.open = False
         self.finished = False
         self.reason = ""
@@ -251,7 +252,9 @@ class Experiment:
 
     def apply(self, decisions):
         self.tick += 1
-        if self.cfg.get("random", True) and self.rng.random()<0.15:
+        if self.manual_next:
+            self.manual_next=False
+        elif self.cfg.get("random", True) and self.rng.random()<0.15:
             self.hazard=self.rng.choice(["clear","storm","heat","cold","drought"])
         elif self.cfg.get("random",True) and self.rng.random()<0.25:
             self.hazard="clear"
@@ -305,7 +308,9 @@ class Experiment:
             sig=list(d["signal"]); self.metrics["signals"]+=1; self.vocab.add(tuple(sig))
             delivered=sig[:]
             control=self.cfg.get("control","normal")
-            if control=="shuffled": self.rng.shuffle(delivered)
+            if control=="shuffled":
+                # Independent random substitution disrupts even a one-symbol message.
+                delivered=[self.rng.randrange(16) for _ in sig]
             msg={"from":self.agents[i]["id"],"signal":sig,"delivered":None if control=="silenced" else delivered}
             self.messages.append(msg)
             if control!="silenced":
@@ -318,10 +323,12 @@ class Experiment:
             if i not in decisions or not a["alive"]: continue
             sheltered=self.open and dist(a,self.shelter)<8
             a["energy"]=clamp(a["energy"]-3)
-            a["water"]=clamp(a["water"]-(6 if self.hazard in ("heat","drought") else 3))
+            hot=self.hazard in ("heat","drought") or self.weather.get("temperature",22)>35
+            a["water"]=clamp(a["water"]-(6 if hot else 3))
             damage=(7 if a["energy"]==0 or a["water"]==0 else 0)
             if not sheltered:
-                damage+=4 if self.hazard in ("storm","cold") or self.weather.get("wind",0)>45 else 0
+                damage+=4 if (self.hazard in ("storm","cold") or self.weather.get("wind",0)>45 or
+                              self.weather.get("temperature",22)<3 or self.weather.get("rain",0)>8) else 0
             a["health"]=clamp(a["health"]-damage+(1 if sheltered and a["energy"]>30 else 0))
             if a["health"]<=0:
                 a["alive"]=False; self.metrics["deaths"]+=1
@@ -343,6 +350,7 @@ class Experiment:
         if not self.cfg.get("manual") or hazard not in ("clear","storm","heat","cold","drought"):
             raise ValueError("Intervention not allowed")
         self.hazard=hazard
+        self.manual_next=True
         self.record("intervention",{"hazard":hazard})
 
     def snapshot(self):

@@ -18,6 +18,16 @@ sun.shadow.normalBias=.035;sun.shadow.bias=-.00018;scene.add(sun);
 const fill=new T.DirectionalLight(0x9bbfdc,.6);fill.position.set(35,18,35);scene.add(fill);
 let rngState=77531;function rnd(){rngState=(Math.imul(rngState,1664525)+1013904223)>>>0;return rngState/4294967296;}
 const mat=(c,r=.72,m=0)=>new T.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+// High-dynamic-range-style procedural environment for physically based metal/cloth reflections.
+const envCanvas=document.createElement('canvas');envCanvas.width=512;envCanvas.height=256;
+const envContext=envCanvas.getContext('2d');
+const skyGradient=envContext.createLinearGradient(0,0,0,256);
+for(const [t,c] of [[0,'#7299b5'],[.34,'#a8c5d3'],[.48,'#f0e2c6'],[.53,'#a6a28d'],[1,'#4c5048']])skyGradient.addColorStop(t,c);
+envContext.fillStyle=skyGradient;envContext.fillRect(0,0,512,256);
+const glow=envContext.createRadialGradient(130,72,0,130,72,62);glow.addColorStop(0,'#ffffff');glow.addColorStop(.18,'#fff0ce');glow.addColorStop(1,'#fff0ce00');
+envContext.fillStyle=glow;envContext.fillRect(0,0,512,256);
+const envMap=new T.CanvasTexture(envCanvas);envMap.colorSpace=T.SRGBColorSpace;envMap.mapping=T.EquirectangularReflectionMapping;
+const pmrem=new T.PMREMGenerator(renderer);scene.environment=pmrem.fromEquirectangular(envMap).texture;scene.environmentIntensity=.48;envMap.dispose();pmrem.dispose();
 const rockMat=mat(0x777c75,.92), bark=mat(0x54483a,.95), pine=mat(0x314b3a,.89), leaf=mat(0x50684c,.94);
 const concrete=mat(0x9a9d90,.82), graphite=mat(0x344243,.53,.26), steel=mat(0x8a9b9a,.4,.55);
 const amber=new T.MeshStandardMaterial({color:0xe6aa51,emissive:0xc27b24,emissiveIntensity:.35,roughness:.42});
@@ -206,6 +216,8 @@ function posePerson(p,dt){
   if(p.pose>=0&&!moving&&p.active){const bit=(p.pose>>i)&1;arm.shoulder.rotation.z=(i?1:-1)*(bit?1.6:.18);arm.elbow.rotation.x=((p.pose>>2)&1)?-1.35:-.25;}
   if(!moving&&p.action==='hold'){arm.shoulder.rotation.x=-.9;arm.elbow.rotation.x=-.6;}
   if(!moving&&p.action==='rest'){leg.hip.rotation.x=-.17;leg.knee.rotation.x=.3;}
+  if(!moving&&(p.action==='drink'||p.action==='eat')&&i===1){arm.shoulder.rotation.x=-.72;arm.elbow.rotation.x=-1.9;}
+  if(!moving&&(p.action==='gather'||p.action==='assist')){leg.hip.rotation.x=-.38;leg.knee.rotation.x=.65;arm.shoulder.rotation.x=-.8;arm.elbow.rotation.x=-.4;}
  }
 }
 function cameraPose(){

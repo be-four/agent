@@ -54,6 +54,14 @@ class EngineTests(unittest.TestCase):
         e.step();e.step()
         self.assertTrue(e.finished)
         self.assertEqual(e.metrics["calls"],5)
+    def test_manual_challenge_and_seed_zero(self):
+        e=Experiment(config(manual=True),self.tmp.name)
+        e.challenge("storm")
+        e.apply({0:action()})
+        self.assertEqual(e.hazard,"storm")
+        self.assertEqual(e.agents[0]["health"],96)
+        cfg=config();cfg["seed"]=0
+        self.assertEqual(Experiment(cfg,self.tmp.name).seed,0)
     def test_vision_missing_freezes(self):
         e=Experiment(config(vision=True),self.tmp.name,lambda *args: ({"action":"move","dx":1},5))
         e.step()

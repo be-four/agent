@@ -57,6 +57,7 @@ class MainActivity : Activity() {
     private var vision = false
     private var manual = false
     private var interval = 30000L
+    private var setupPreferences: JSONObject? = null
     private val next = Runnable { if (running && !busy) turn() }
     private lateinit var mode: Spinner
     private lateinit var control: Spinner
@@ -175,6 +176,13 @@ class MainActivity : Activity() {
         delay=field("Seconds between rounds","30",numeric=true)
         labeled(world,"Seed for reproducible runs",seed);labeled(world,"Round limit (0 = continuous)",rounds)
         labeled(world,"Maximum calls per citizen",budget);labeled(world,"Round spacing (minimum 20 sec)",delay)
+        setupPreferences?.let { p ->
+            mode.setSelection(p.optInt("mode")); control.setSelection(p.optInt("control")); perception.setSelection(p.optInt("perception"))
+            death.setSelection(p.optInt("death")); memory.setSelection(p.optInt("memory"))
+            randomEvents.isChecked=p.optBoolean("random",true); liveWeather.isChecked=p.optBoolean("live",true); interventionAllowed.isChecked=p.optBoolean("manual",true)
+            lat.setText(p.optString("lat","20"));lon.setText(p.optString("lon","77"));seed.setText(p.optString("seed",""))
+            rounds.setText(p.optString("rounds","0"));budget.setText(p.optString("budget","60"));delay.setText(p.optString("delay","30"))
+        }
         base.addView(button("Create experiment",true){ begin() },LinearLayout.LayoutParams(-1,dp(54)))
         gap(base,8);base.addView(text("The world will open paused. Review the citizens and press Run when ready. Backgrounding pauses requests.",12f,muted))
         val scroll=ScrollView(this).apply { isFillViewport=true; setBackgroundColor(bg);addView(base) }
@@ -217,6 +225,11 @@ class MainActivity : Activity() {
         if(n==null||n !in 0..100000||b==null||b !in 1..10000||d==null||d !in 20..3600||
             latitude==null||latitude !in -90.0..90.0||longitude==null||longitude !in -180.0..180.0||
             (seedText.isNotEmpty()&&seedValue==null)){message("Check duration, budget, coordinates and seed");return}
+        setupPreferences=JSONObject().put("mode",mode.selectedItemPosition).put("control",control.selectedItemPosition)
+            .put("perception",perception.selectedItemPosition).put("death",death.selectedItemPosition).put("memory",memory.selectedItemPosition)
+            .put("random",randomEvents.isChecked).put("live",liveWeather.isChecked).put("manual",interventionAllowed.isChecked)
+            .put("lat",lat.text.toString()).put("lon",lon.text.toString()).put("seed",seedText)
+            .put("rounds",n.toString()).put("budget",b.toString()).put("delay",d.toString())
         vision=perception.selectedItemPosition==0
         manual=interventionAllowed.isChecked
         interval=d*1000L
@@ -289,6 +302,16 @@ class MainActivity : Activity() {
         intervention=button("Challenge"){challengeDialog()}
         addButton(actions,intervention!!);addButton(actions,button("Export journal"){export()})
         base.addView(actions)
+        var expanded=false
+        val expand=button("Expand"){ }
+        expand.setOnClickListener {
+            expanded=!expanded
+            expand.text=if(expanded)"Details" else "Expand"
+            summary?.visibility=if(expanded)View.GONE else View.VISIBLE
+            scroll.visibility=if(expanded)View.GONE else View.VISIBLE
+            actions.visibility=if(expanded)View.GONE else View.VISIBLE
+        }
+        addButton(camera,expand)
         setContentView(base)
         render()
         syncControls()
