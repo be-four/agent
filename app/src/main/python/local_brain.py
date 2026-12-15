@@ -308,9 +308,12 @@ class LocalLab:
             if self.finished:break
             self.one(log=False)
         return self.snapshot()
-    def close(self):
+    def save_progress(self):
         if self.training:
             for i,p in enumerate(self.policies):
                 a=self.world.agents[i]
                 if p.buffer:p.update(p.value(self.world.observe(a),self.gestures) if a["alive"] else 0.)
             self.save()
+
+    def close(self):
+        self.save_progress()

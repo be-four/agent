@@ -155,6 +155,7 @@ class MainActivity : Activity() {
         learningChoice=spinner("Fresh training","Resume saved brains","Evaluate saved brains (frozen)")
         speedChoice=spinner("Fast training (32 rounds per batch)","Live 3D (one round at a time)")
         labeled(brainType,"Brain type",engineChoice);labeled(brainType,"Learning mode",learningChoice);labeled(brainType,"Training speed",speedChoice)
+        brainType.addView(text("Fresh training replaces the saved checkpoint when saved. Resume retains learned weights. Evaluation does not learn.",12f,muted))
         val brains=section(base,"Gemini connections","Optional comparison only. Keys stay in memory.")
         for(i in 0..4) {
             brains.addView(text("CITIZEN 0"+(i+1),12f,mint,true))
@@ -173,7 +174,7 @@ class MainActivity : Activity() {
                 brains.visibility=if(position==1)View.VISIBLE else View.GONE
                 learningChoice.isEnabled=position==0; speedChoice.isEnabled=position==0
                 perception.isEnabled=position==1; if(position==0)perception.setSelection(1)
-                budget.isEnabled=position==1;delay.isEnabled=position==1
+                budget.isEnabled=position==1;delay.isEnabled=position==1;memory.isEnabled=position==1
             }
         }
         val rules=section(base,"02   Research rules","Only model-issued actions can change a citizen. Numeric signals have no assigned meaning.")
@@ -303,7 +304,7 @@ class MainActivity : Activity() {
                 if(!liveScreen||web!==view)return
                 view.evaluateJavascript("Boolean(window.neuralis && window.neuralis.ready)") { value ->
                     ready=value=="true"
-                    if(ready){ render();status?.text=if(local)"Paused · local neural brains ready" else "Paused · Gemini ready" }
+                    if(ready){ render();setRendering(!(local&&accelerated&&running));status?.text=if(running&&local&&accelerated)"Fast training · graphics paused" else if(local)"Paused · local neural brains ready" else "Paused · Gemini ready" }
                     else status?.text="3D renderer not ready. Check WebGL2 / Android System WebView."
                     syncControls()
                 }
@@ -383,8 +384,9 @@ class MainActivity : Activity() {
         intervention?.isEnabled=manual&&!busy&&!running&&!done
         backButton?.isEnabled=!busy
     }
-    private fun resumeRun(){if((!ready&&!local)||busy||latest.optBoolean("finished"))return;running=true;turn()}
-    private fun pause(){running=false;handler.removeCallbacks(next);if(!busy)status?.text="Paused";syncControls()}
+    private fun setRendering(enabled:Boolean){if(ready)web?.evaluateJavascript("window.neuralis.setRendering("+enabled+")",null)}
+    private fun resumeRun(){if((!ready&&!local)||busy||latest.optBoolean("finished"))return;running=true;if(local&&accelerated)setRendering(false);turn()}
+    private fun pause(){running=false;handler.removeCallbacks(next);setRendering(true);if(!busy)status?.text="Paused";syncControls()}
     private fun turn() {
         if(busy||(!ready&&!local)||!liveScreen||latest.optBoolean("finished"))return
         handler.removeCallbacks(next);busy=true;syncControls()
@@ -398,14 +400,15 @@ class MainActivity : Activity() {
         }else executeTurn("{}")
     }
     private fun executeTurn(images:String){
+        val batch=local&&accelerated&&running
         executor.execute{
             try{
-                val result=JSONObject((if(local&&accelerated&&running)py().callAttr("train_batch",32) else py().callAttr("step",images)).toString())
+                val result=JSONObject((if(batch)py().callAttr("train_batch",32) else py().callAttr("step",images)).toString())
                 runOnUiThread{
                     busy=false;if(destroyed||!liveScreen)return@runOnUiThread
                     latest=result;render()
                     if(!latest.optBoolean("finished")){
-                        status?.text=if(running){if(local)"Local learning running · tap Pause to stop" else "Next round in "+interval/1000+"s · tap Pause to stop"} else "Paused · round complete"
+                        status?.text=if(running){if(local&&accelerated)"Fast training · graphics paused" else if(local)"Local learning running · tap Pause to stop" else "Next round in "+interval/1000+"s · tap Pause to stop"} else "Paused · round complete"
                         if(running)handler.postDelayed(next,interval)
                     }
                 }

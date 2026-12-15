@@ -22,6 +22,7 @@ try {
   await page.evaluate(()=>window.neuralis.focus(0));
   await page.waitForTimeout(900);
   await page.screenshot({path:'visual-output/02-citizen.png'});
+  await page.evaluate(()=>{window.neuralis.setRendering(false);window.neuralis.setRendering(true);});
   const captures=await page.evaluate(()=>window.neuralis.capture());
   assert.equal(Object.keys(captures).length,5);
   for(const [id,frame] of Object.entries(captures)){

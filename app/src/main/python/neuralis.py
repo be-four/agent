@@ -379,7 +379,7 @@ def train_batch(count=32):
     if not hasattr(EXPERIMENT,"batch"): raise ValueError("Local mode required")
     return json.dumps(EXPERIMENT.batch(count))
 def checkpoint():
-    if hasattr(EXPERIMENT,"save"): EXPERIMENT.save()
+    if hasattr(EXPERIMENT,"save_progress"): EXPERIMENT.save_progress()
     return json.dumps(EXPERIMENT.snapshot())
 def challenge(hazard):
     EXPERIMENT.challenge(hazard)

@@ -225,7 +225,9 @@ function cameraPose(){
  center.lerp(aim,.12);
  camera.position.set(center.x+radius*Math.cos(phi)*Math.sin(theta),center.y+radius*Math.sin(phi),center.z+radius*Math.cos(phi)*Math.cos(theta));camera.lookAt(center);
 }
+let renderingEnabled=true;
 function frame(now){
+ if(!renderingEnabled){last=now;requestAnimationFrame(frame);return;}
  const dt=Math.min(.05,(now-last)/1000);last=now;clock+=dt;
  for(const p of people)posePerson(p,dt);
  const storm=rain.visible,night=new Date().getHours()<6||new Date().getHours()>19;
@@ -261,4 +263,4 @@ function capture(){
  }
  return out;
 }
-window.neuralis={ready:true,update,capture,focus(i){focusId=i;radius=i<0?77:9;phi=i<0?.73:.4;}};
+window.neuralis={ready:true,update,capture,setRendering(enabled){renderingEnabled=Boolean(enabled);if(renderingEnabled)last=performance.now();},focus(i){focusId=i;radius=i<0?77:9;phi=i<0?.73:.4;}};
