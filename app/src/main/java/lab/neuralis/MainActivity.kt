@@ -56,7 +56,7 @@ class MainActivity : Activity() {
     private var destroyed = false
     private var vision = false
     private var local = true
-    private var engineId = "origin"
+    private var engineId = "genesis"
     private var accelerated = false
     private lateinit var engineChoice: Spinner
     private lateinit var learningChoice: Spinner
@@ -151,8 +151,8 @@ class MainActivity : Activity() {
         base.addView(text("01 / EXPERIMENT SETUP",12f,muted,true))
         base.addView(text("Five independent minds. One shared world.",19f,ink))
         gap(base,14)
-        val brainType=section(base,"01   Intelligence engine","ORIGIN uses pure Python planning and private symbolic memory. No AI keys or Internet needed unless live weather is enabled.")
-        engineChoice=spinner("ORIGIN · Pure Python (recommended)","Local neural PPO","Random baseline","Gemini comparison")
+        val brainType=section(base,"01   Intelligence engine","GENESIS uses generic experience prediction and random pulses without a predefined dictionary. No AI keys needed.")
+        engineChoice=spinner("GENESIS · Emergent experiment","ORIGIN · Symbolic planning","CHAOS · Random experiment","Local neural PPO","Random baseline","Gemini comparison")
         learningChoice=spinner("Fresh intelligence","Resume saved brains","Frozen evaluation")
         speedChoice=spinner("Fast training (32 rounds per batch)","Live 3D (one round at a time)")
         labeled(brainType,"Brain type",engineChoice);labeled(brainType,"Learning mode",learningChoice);labeled(brainType,"Training speed",speedChoice)
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
         labeled(world,"Maximum calls per citizen",budget);labeled(world,"Round spacing (minimum 20 sec)",delay)
         perception.setSelection(1)
         setupPreferences?.let { p ->
-            engineChoice.setSelection(p.optInt("engine"));learningChoice.setSelection(p.optInt("learning"));speedChoice.setSelection(p.optInt("speed"));
+            engineChoice.setSelection(if(p.optInt("engineSchema")==4)p.optInt("engine") else 0);learningChoice.setSelection(p.optInt("learning"));speedChoice.setSelection(p.optInt("speed"));
             mode.setSelection(p.optInt("mode")); control.setSelection(p.optInt("control")); perception.setSelection(p.optInt("perception"))
             death.setSelection(p.optInt("death")); memory.setSelection(p.optInt("memory"))
             randomEvents.isChecked=p.optBoolean("random",true); liveWeather.isChecked=p.optBoolean("live",true); interventionAllowed.isChecked=p.optBoolean("manual",true)
@@ -237,7 +237,7 @@ class MainActivity : Activity() {
     private fun begin() {
         if(busy)return
         val keys=keyFields.map{it.text.toString().trim()}
-        engineId=listOf("origin","local","random","gemini")[engineChoice.selectedItemPosition]
+        engineId=listOf("genesis","origin","chaos","local","random","gemini")[engineChoice.selectedItemPosition]
         local=engineId!="gemini"
         accelerated=local&&speedChoice.selectedItemPosition==0
         if(!local&&(keys.any{it.isBlank()} || keys.toSet().size!=5)){message("Enter five distinct API keys");return}
@@ -253,7 +253,7 @@ class MainActivity : Activity() {
         if(n==null||n !in 0..100000||b==null||b !in 1..10000||d==null||d !in 20..3600||
             latitude==null||latitude !in -90.0..90.0||longitude==null||longitude !in -180.0..180.0||
             (seedText.isNotEmpty()&&seedValue==null)){message("Check duration, budget, coordinates and seed");return}
-        setupPreferences=JSONObject().put("engine",engineChoice.selectedItemPosition).put("learning",learningChoice.selectedItemPosition).put("speed",speedChoice.selectedItemPosition).put("mode",mode.selectedItemPosition).put("control",control.selectedItemPosition)
+        setupPreferences=JSONObject().put("engineSchema",4).put("engine",engineChoice.selectedItemPosition).put("learning",learningChoice.selectedItemPosition).put("speed",speedChoice.selectedItemPosition).put("mode",mode.selectedItemPosition).put("control",control.selectedItemPosition)
             .put("perception",perception.selectedItemPosition).put("death",death.selectedItemPosition).put("memory",memory.selectedItemPosition)
             .put("random",randomEvents.isChecked).put("live",liveWeather.isChecked).put("manual",interventionAllowed.isChecked)
             .put("lat",lat.text.toString()).put("lon",lon.text.toString()).put("seed",seedText)
@@ -437,9 +437,9 @@ class MainActivity : Activity() {
         if(o!=null){
             val lines=mutableListOf("Engine: "+o.optString("engine"),"Episodes: "+o.optInt("completed_episodes"),"Plans: "+o.optInt("plans"),"Grounded associations: "+o.optInt("grounded"),"Interpretations: "+o.optInt("interpreted"),"Agreement: "+(if(o.isNull("agreement"))"insufficient evidence" else o.optString("agreement"))+" ("+o.optInt("agreement_pairs")+" pairs)", "Shelter openings: "+o.optInt("team_gates"))
             val brains=o.optJSONArray("brains")?:JSONArray()
-            for(i in 0 until brains.length()){val b=brains.getJSONObject(i);lines.add("\nCITIZEN "+(i+1)+" · "+b.optString("goal")+"\nPlan: "+b.optJSONArray("plan")+"\nPrivate lexicon: "+b.optJSONObject("lexicon")+"\nRemembered objects: "+b.optInt("memory"))}
+            for(i in 0 until brains.length()){val b=brains.getJSONObject(i);lines.add("\nCITIZEN "+(i+1)+" · "+b.optString("goal")+"\nPlan: "+b.optJSONArray("plan")+"\nPrivate lexicon: "+b.optJSONObject("lexicon")+"\nGeneral patterns: "+b.optInt("patterns")+" · hypotheses: "+b.optInt("hypotheses")+"\nRemembered objects: "+b.optInt("memory"))}
             val sc=ScrollView(this);val t=text(lines.joinToString("\n"),13f,ink);t.setPadding(dp(18),dp(12),dp(18),dp(12));sc.addView(t)
-            AlertDialog.Builder(this).setTitle("ORIGIN research observer").setView(sc).setPositiveButton("Close",null).show();return
+            AlertDialog.Builder(this).setTitle("Research observer").setView(sc).setPositiveButton("Close",null).show();return
         }
         val l=latest.optJSONObject("learning")?:return
         val hist=l.optJSONArray("reward_history")?:JSONArray()

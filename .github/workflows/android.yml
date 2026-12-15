@@ -54,11 +54,11 @@ jobs:
       - name: Package and checksum
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/NEURALIS-3.0.0-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk dist/NEURALIS-4.0.0-debug.apk
           cd dist
-          sha256sum NEURALIS-3.0.0-debug.apk > SHA256SUMS.txt
+          sha256sum NEURALIS-4.0.0-debug.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: NEURALIS-3.0.0-debug
+          name: NEURALIS-4.0.0-debug
           path: dist/
           if-no-files-found: error

@@ -142,7 +142,7 @@ class Experiment:
         self.resources = []
         self.relays = [{"id": "relay" + str(i+1), "x": x, "z": z, "kind": "relay"} for i,(x,z) in enumerate([(-22,-5),(22,-5),(0,23)])]
         self.shelter = {"id": "shelter", "kind": "shelter", "x": 0, "z": -23}
-        if cfg.get("engine") in ("local","origin","random"):
+        if cfg.get("engine") in ("local","origin","random","genesis","chaos"):
             self.models = [cfg["engine"]]*5
         else:
             keys = cfg["keys"]
@@ -167,7 +167,7 @@ class Experiment:
                               "settings": {k:v for k,v in cfg.items() if k not in ("keys", "models")}, "state": self.snapshot()})
 
     def spawn(self, i, gen, old=None):
-        x,z = [(-18,0),(18,0),(0,18),(-8,-12),(9,-12)][i]
+        x,z = (self.rng.uniform(-42,42),self.rng.uniform(-42,42)) if self.cfg.get("engine") in ("genesis","chaos") else [(-18,0),(18,0),(0,18),(-8,-12),(9,-12)][i]
         return dict(id="a"+str(i+1), x=x+self.rng.uniform(-2,2), z=z+self.rng.uniform(-2,2),
                     health=100, energy=75, water=75, food=2, supplies=0, alive=True, generation=gen,
                     memory="", inbox=[], last="ready", pose=-1, calls=old["calls"] if old else 0,
@@ -198,7 +198,7 @@ class Experiment:
                   if dist(a,r)<=16 and r.get("quantity",1)>0]
         others = [{k:b[k] for k in ("id","x","z","health","alive","pose")} for b in self.agents
                   if b is not a and dist(a,b)<=12]
-        if self.cfg.get("engine") in ("origin","random"):
+        if self.cfg.get("engine") in ("origin","random","genesis","chaos"):
             # Only visible physical actions, never private plans or symbol meanings.
             for p in others:
                 b=next(b for b in self.agents if b["id"]==p["id"])
@@ -324,7 +324,7 @@ class Experiment:
             self.messages.append(msg)
             if control!="silenced":
                 for j,b in enumerate(self.agents):
-                    if i!=j and b["alive"]:
+                    if i!=j and b["alive"] and (self.cfg.get("engine") not in ("genesis","chaos") or dist(self.agents[i],b)<=12):
                         b["inbox"]=(b["inbox"]+[{"from":msg["from"],"signal":delivered,"round":self.tick}])[-16:]
                         self.metrics["delivered"]+=1
         # Physiology advances only for agents with a valid decision; disconnected citizens freeze.
@@ -376,7 +376,7 @@ def start(config, directory):
         from local_brain import LocalLab
         cfg.pop("keys",None);cfg.pop("models",None)
         EXPERIMENT=LocalLab(cfg,directory,Experiment)
-    elif cfg.get("engine") in ("origin","random"):
+    elif cfg.get("engine") in ("origin","random","genesis","chaos"):
         from origin_brain import OriginLab
         cfg.pop("keys",None);cfg.pop("models",None)
         EXPERIMENT=OriginLab(cfg,directory,Experiment)

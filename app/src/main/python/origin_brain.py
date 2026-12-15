@@ -231,13 +231,17 @@ class OriginBrain:
 class OriginLab:
     def __init__(self,cfg,directory,world_factory):
         self.cfg=dict(cfg);self.root=Path(directory);self.root.mkdir(parents=True,exist_ok=True)
-        self.factory=world_factory;self.random_only=cfg.get("engine")=="random"
+        self.factory=world_factory;self.random_only=cfg.get("engine") in ("random","chaos")
         self.seed=int(cfg["seed"]) if cfg.get("seed") is not None else secrets.randbits(48)
         self.run_mode=cfg.get("local_mode","fresh")
         if self.run_mode not in ("fresh","resume","evaluate"):raise ValueError("Invalid mode")
         self.training=not self.random_only and self.run_mode!="evaluate"
-        self.brains=[OriginBrain(self.seed+1009*i,self.random_only) for i in range(5)]
-        self.checkpoint_path=self.root/"origin-symbols-v1.json"
+        self.genesis=cfg.get("engine") in ("genesis","chaos")
+        if self.genesis:
+            from genesis_brain import GenesisBrain
+            self.brains=[GenesisBrain(self.seed+1009*i,self.random_only) for i in range(5)]
+        else:self.brains=[OriginBrain(self.seed+1009*i,self.random_only) for i in range(5)]
+        self.checkpoint_path=self.root/("genesis-patterns-v1.json" if self.genesis else "origin-symbols-v1.json")
         self.total=0;self.episode=1;self.completed=0;self.finished=False;self.reason=""
         self.history=[];self.team_gates=0;self.team_deaths=0;self.last_weather=0.;self.cached_weather=None
         self.log_path=self.root/("origin-"+str(time.time_ns())+".jsonl")
@@ -271,7 +275,7 @@ class OriginLab:
                 c=b.lexicon.get(sym,{})
                 if c and max(c.values())>=2:best.append(max(sorted(c),key=lambda k:c[k]))
             for a,b in itertools.combinations(best,2):compared+=1;agreeing+=int(a==b)
-        s["origin"]={"engine":"random" if self.random_only else "origin","mode":self.run_mode,
+        s["origin"]={"engine":self.cfg.get("engine","origin"),"mode":self.run_mode,
             "episode":self.episode,"completed_episodes":self.completed,"plans":sum(b.plans for b in self.brains),
             "grounded":sum(b.grounded for b in self.brains),"inventions":sum(b.inventions for b in self.brains),
             "interpreted":sum(b.interpreted for b in self.brains),"agreement":round(agreeing/compared,3) if compared else None,
@@ -279,7 +283,7 @@ class OriginLab:
             "checkpoint":self.checkpoint_path.exists(),"training":self.training,"history":self.history[-20:],
             "brains":[{"goal":b.last_goal,"plan":b.last_plan,"utility":b.last_score,"memory":len(b.memory),
                        "symbols":len(b.lexicon),"grounded":b.grounded,"interpretations":b.interpreted,
-                       "lexicon":b.lexicon} for b in self.brains]}
+                       "lexicon":b.lexicon,"patterns":getattr(b,"patterns",0),"hypotheses":len(getattr(b,"models",{}))} for b in self.brains]}
         return s
     def one(self,log=True):
         if self.finished:return
@@ -295,6 +299,8 @@ class OriginLab:
             decisions[i]=self.brains[i].decide(obs[i],self.training,self.cfg.get("mode")=="gestures")
             a["status"]="random" if self.random_only else "symbolic"
         e.apply(decisions);self.total+=1
+        if self.genesis:
+            e.record("genesis_event",{"total":self.total,"actions":decisions,"messages":e.messages,"agents":[{k:a[k] for k in ("id","x","z","health","water","energy","alive","last")} for a in e.agents],"hazard":e.hazard})
         if e.open and not old_gate:self.team_gates+=1
         for i,a in enumerate(e.agents):
             if before[i][0] and (not a["alive"] or a["generation"]!=before[i][1]):
