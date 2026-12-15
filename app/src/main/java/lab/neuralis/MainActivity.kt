@@ -55,6 +55,12 @@ class MainActivity : Activity() {
     private var liveScreen = false
     private var destroyed = false
     private var vision = false
+    private var local = true
+    private var accelerated = false
+    private lateinit var engineChoice: Spinner
+    private lateinit var learningChoice: Spinner
+    private lateinit var speedChoice: Spinner
+    private var saveButton: Button? = null
     private var manual = false
     private var interval = 30000L
     private var setupPreferences: JSONObject? = null
@@ -144,7 +150,12 @@ class MainActivity : Activity() {
         base.addView(text("01 / EXPERIMENT SETUP",12f,muted,true))
         base.addView(text("Five independent minds. One shared world.",19f,ink))
         gap(base,14)
-        val brains=section(base,"01   Connect intelligence","Keys stay in memory only. Use Discover to select an available Gemini model.")
+        val brainType=section(base,"01   Intelligence engine","Local brains train on this phone. No keys or Internet needed unless live weather is enabled.")
+        engineChoice=spinner("Local neural networks (offline)","Gemini comparison (online)")
+        learningChoice=spinner("Fresh training","Resume saved brains","Evaluate saved brains (frozen)")
+        speedChoice=spinner("Fast training (32 rounds per batch)","Live 3D (one round at a time)")
+        labeled(brainType,"Brain type",engineChoice);labeled(brainType,"Learning mode",learningChoice);labeled(brainType,"Training speed",speedChoice)
+        val brains=section(base,"Gemini connections","Optional comparison only. Keys stay in memory.")
         for(i in 0..4) {
             brains.addView(text("CITIZEN 0"+(i+1),12f,mint,true))
             val k=field("Gemini API key",previousKeys.getOrElse(i){""},true)
@@ -154,6 +165,16 @@ class MainActivity : Activity() {
             line.addView(m,LinearLayout.LayoutParams(0,dp(46),2f))
             addButton(line,button("Discover"){ discover(i) })
             brains.addView(line);gap(brains,14)
+        }
+        brains.visibility=View.GONE
+        engineChoice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
+            override fun onNothingSelected(p:AdapterView<*>?){}
+            override fun onItemSelected(p:AdapterView<*>?,v:View?,position:Int,id:Long){
+                brains.visibility=if(position==1)View.VISIBLE else View.GONE
+                learningChoice.isEnabled=position==0; speedChoice.isEnabled=position==0
+                perception.isEnabled=position==1; if(position==0)perception.setSelection(1)
+                budget.isEnabled=position==1;delay.isEnabled=position==1
+            }
         }
         val rules=section(base,"02   Research rules","Only model-issued actions can change a citizen. Numeric signals have no assigned meaning.")
         mode=spinner("Symbols only","Symbols + gestures")
@@ -165,7 +186,7 @@ class MainActivity : Activity() {
         labeled(rules,"Perception",perception); labeled(rules,"Death",death); labeled(rules,"Memory",memory)
         val world=section(base,"03   World and budget","Virtual survival, real model calls. A free-tier quota is not guaranteed by the app.")
         randomEvents=check("Random environmental challenges",true)
-        liveWeather=check("Use live weather for approximate coordinates",true)
+        liveWeather=check("Use live weather for approximate coordinates",false)
         interventionAllowed=check("Allow manual interventions",true)
         world.addView(randomEvents);world.addView(liveWeather);world.addView(interventionAllowed)
         lat=field("Latitude","20",numeric=true);lon=field("Longitude","77",numeric=true)
@@ -176,7 +197,9 @@ class MainActivity : Activity() {
         delay=field("Seconds between rounds","30",numeric=true)
         labeled(world,"Seed for reproducible runs",seed);labeled(world,"Round limit (0 = continuous)",rounds)
         labeled(world,"Maximum calls per citizen",budget);labeled(world,"Round spacing (minimum 20 sec)",delay)
+        perception.setSelection(1)
         setupPreferences?.let { p ->
+            engineChoice.setSelection(p.optInt("engine"));learningChoice.setSelection(p.optInt("learning"));speedChoice.setSelection(p.optInt("speed"));
             mode.setSelection(p.optInt("mode")); control.setSelection(p.optInt("control")); perception.setSelection(p.optInt("perception"))
             death.setSelection(p.optInt("death")); memory.setSelection(p.optInt("memory"))
             randomEvents.isChecked=p.optBoolean("random",true); liveWeather.isChecked=p.optBoolean("live",true); interventionAllowed.isChecked=p.optBoolean("manual",true)
@@ -212,9 +235,11 @@ class MainActivity : Activity() {
     private fun begin() {
         if(busy)return
         val keys=keyFields.map{it.text.toString().trim()}
-        if(keys.any{it.isBlank()} || keys.toSet().size!=5){message("Enter five distinct API keys");return}
+        local=engineChoice.selectedItemPosition==0
+        accelerated=local&&speedChoice.selectedItemPosition==0
+        if(!local&&(keys.any{it.isBlank()} || keys.toSet().size!=5)){message("Enter five distinct API keys");return}
         val models=modelFields.map{it.text.toString().trim()}
-        if(models.any{it.isBlank()}){message("Enter five model IDs");return}
+        if(!local&&models.any{it.isBlank()}){message("Enter five model IDs");return}
         val n=rounds.text.toString().toIntOrNull()
         val b=budget.text.toString().toIntOrNull()
         val d=delay.text.toString().toLongOrNull()
@@ -225,15 +250,18 @@ class MainActivity : Activity() {
         if(n==null||n !in 0..100000||b==null||b !in 1..10000||d==null||d !in 20..3600||
             latitude==null||latitude !in -90.0..90.0||longitude==null||longitude !in -180.0..180.0||
             (seedText.isNotEmpty()&&seedValue==null)){message("Check duration, budget, coordinates and seed");return}
-        setupPreferences=JSONObject().put("mode",mode.selectedItemPosition).put("control",control.selectedItemPosition)
+        setupPreferences=JSONObject().put("engine",engineChoice.selectedItemPosition).put("learning",learningChoice.selectedItemPosition).put("speed",speedChoice.selectedItemPosition).put("mode",mode.selectedItemPosition).put("control",control.selectedItemPosition)
             .put("perception",perception.selectedItemPosition).put("death",death.selectedItemPosition).put("memory",memory.selectedItemPosition)
             .put("random",randomEvents.isChecked).put("live",liveWeather.isChecked).put("manual",interventionAllowed.isChecked)
             .put("lat",lat.text.toString()).put("lon",lon.text.toString()).put("seed",seedText)
             .put("rounds",n.toString()).put("budget",b.toString()).put("delay",d.toString())
-        vision=perception.selectedItemPosition==0
+        vision=!local&&perception.selectedItemPosition==0
         manual=interventionAllowed.isChecked
-        interval=d*1000L
-        val config=JSONObject().put("keys",JSONArray(keys)).put("models",JSONArray(models))
+        interval=if(local) (if(accelerated) 60L else 1200L) else d*1000L
+        val config=JSONObject().put("engine",if(local)"local" else "gemini")
+            .put("local_mode",listOf("fresh","resume","evaluate")[learningChoice.selectedItemPosition])
+        if(!local)config.put("keys",JSONArray(keys)).put("models",JSONArray(models))
+        config
             .put("mode",if(mode.selectedItemPosition==0)"symbols" else "gestures")
             .put("control",listOf("normal","silenced","shuffled")[control.selectedItemPosition])
             .put("vision",vision).put("manual",manual).put("live",liveWeather.isChecked)
@@ -248,7 +276,7 @@ class MainActivity : Activity() {
                 val snapshot=JSONObject(module.callAttr("start",config.toString(),File(filesDir,"research").absolutePath).toString())
                 val path=module.callAttr("journal_path").toString()
                 runOnUiThread{busy=false;if(!destroyed){journal=path;latest=snapshot;showLive()}}
-            }catch(e:Exception){runOnUiThread{busy=false;message("Could not create experiment. Check model IDs and settings.")}}
+            }catch(e:Exception){runOnUiThread{busy=false;message(if(local)"Could not create local experiment. For Resume/Evaluate, train and save a checkpoint first." else "Could not create experiment. Check model IDs and settings.")}}
         }
     }
 
@@ -275,7 +303,7 @@ class MainActivity : Activity() {
                 if(!liveScreen||web!==view)return
                 view.evaluateJavascript("Boolean(window.neuralis && window.neuralis.ready)") { value ->
                     ready=value=="true"
-                    if(ready){ render();status?.text="Paused · ready for real Gemini decisions" }
+                    if(ready){ render();status?.text=if(local)"Paused · local neural brains ready" else "Paused · Gemini ready" }
                     else status?.text="3D renderer not ready. Check WebGL2 / Android System WebView."
                     syncControls()
                 }
@@ -292,7 +320,7 @@ class MainActivity : Activity() {
         }
         camera.addView(choice,LinearLayout.LayoutParams(0,dp(44),1f));base.addView(camera)
         summary=text("",13f,ink,true);base.addView(summary)
-        details=text("",12f,muted);details?.maxLines=7
+        details=text("",12f,muted);details?.maxLines=15
         val scroll=ScrollView(this);scroll.addView(details);base.addView(scroll,LinearLayout.LayoutParams(-1,dp(116)))
         val controls=row()
         runButton=button("Run",true){if(running)pause() else resumeRun()}
@@ -302,6 +330,11 @@ class MainActivity : Activity() {
         intervention=button("Challenge"){challengeDialog()}
         addButton(actions,intervention!!);addButton(actions,button("Export journal"){export()})
         base.addView(actions)
+        if(local){
+            val learnRow=row()
+            saveButton=button("Save brains"){saveBrains()};addButton(learnRow,saveButton!!)
+            addButton(learnRow,button("Training stats"){learningStats()});base.addView(learnRow)
+        }else saveButton=null
         var expanded=false
         val expand=button("Expand"){ }
         expand.setOnClickListener {
@@ -324,6 +357,11 @@ class MainActivity : Activity() {
         summary?.text="Round "+latest.optInt("tick")+"   ·   "+alive+"/5 alive   ·   Shelter "+gate+
             "\n"+latest.optString("hazard").uppercase()+"  /  "+latest.optJSONObject("weather")?.optString("source")+"   ·   "+m.optInt("signals")+" signals   ·   "+m.optInt("calls")+" calls"
         val lines=mutableListOf<String>()
+        val learn=latest.optJSONObject("learning")
+        if(learn!=null){
+            summary?.text="Step "+latest.optInt("tick")+" · Episode "+learn.optInt("episode")+" · "+alive+"/5 alive\nMean reward "+learn.optDouble("mean_reward")+" · "+learn.optInt("updates")+" updates · Shelter "+gate
+            lines.add("LOCAL PPO · "+learn.optInt("parameters")+" weights / brain · "+learn.optString("mode"))
+        }
         for(i in 0 until agents.length()){
             val a=agents.getJSONObject(i)
             lines.add("0"+(i+1)+"  HP "+a.optInt("health")+"  E "+a.optInt("energy")+"  W "+a.optInt("water")+"  ·  "+a.optString("last")+" / "+a.optString("status"))
@@ -339,17 +377,18 @@ class MainActivity : Activity() {
     private fun syncControls(){
         val done=latest.optBoolean("finished")
         runButton?.text=if(running)"Pause" else "Run"
-        runButton?.isEnabled=running||(!busy&&!done&&ready)
-        stepButton?.isEnabled=!running&&!busy&&!done&&ready
+        runButton?.isEnabled=running||(!busy&&!done&&(ready||local))
+        stepButton?.isEnabled=!running&&!busy&&!done&&(ready||local)
+        saveButton?.isEnabled=!busy&&!running&&latest.optJSONObject("learning")?.optBoolean("training")==true
         intervention?.isEnabled=manual&&!busy&&!running&&!done
         backButton?.isEnabled=!busy
     }
-    private fun resumeRun(){if(!ready||busy||latest.optBoolean("finished"))return;running=true;turn()}
+    private fun resumeRun(){if((!ready&&!local)||busy||latest.optBoolean("finished"))return;running=true;turn()}
     private fun pause(){running=false;handler.removeCallbacks(next);if(!busy)status?.text="Paused";syncControls()}
     private fun turn() {
-        if(busy||!ready||!liveScreen||latest.optBoolean("finished"))return
+        if(busy||(!ready&&!local)||!liveScreen||latest.optBoolean("finished"))return
         handler.removeCallbacks(next);busy=true;syncControls()
-        status?.text="Waiting for five independent model decisions…"
+        status?.text=if(local)"Training local policies…" else "Waiting for five independent model decisions…"
         if(vision){
             web?.evaluateJavascript("window.neuralis.capture()") { raw ->
                 if(destroyed||!liveScreen)return@evaluateJavascript
@@ -361,17 +400,32 @@ class MainActivity : Activity() {
     private fun executeTurn(images:String){
         executor.execute{
             try{
-                val result=JSONObject(py().callAttr("step",images).toString())
+                val result=JSONObject((if(local&&accelerated&&running)py().callAttr("train_batch",32) else py().callAttr("step",images)).toString())
                 runOnUiThread{
                     busy=false;if(destroyed||!liveScreen)return@runOnUiThread
                     latest=result;render()
                     if(!latest.optBoolean("finished")){
-                        status?.text=if(running)"Next round in "+interval/1000+"s · tap Pause to stop" else "Paused · round complete"
+                        status?.text=if(running){if(local)"Local learning running · tap Pause to stop" else "Next round in "+interval/1000+"s · tap Pause to stop"} else "Paused · round complete"
                         if(running)handler.postDelayed(next,interval)
                     }
                 }
             }catch(e:Exception){runOnUiThread{busy=false;pause();status?.text="Engine error · paused";message("Round failed. No scripted fallback was used.")}}
         }
+    }
+    private fun saveBrains(){
+        if(!local||busy||running)return
+        busy=true;syncControls()
+        executor.execute{
+            try{val s=JSONObject(py().callAttr("checkpoint").toString());runOnUiThread{busy=false;latest=s;render();message("Neural checkpoint saved")}}
+            catch(e:Exception){runOnUiThread{busy=false;syncControls();message("Checkpoint failed")}}
+        }
+    }
+    private fun learningStats(){
+        val l=latest.optJSONObject("learning")?:return
+        val hist=l.optJSONArray("reward_history")?:JSONArray()
+        val lines=mutableListOf("Parameters / brain: "+l.optInt("parameters"),"Completed episodes: "+l.optInt("completed_episodes"),"Policy updates: "+l.optInt("updates"),"Shelter openings: "+l.optInt("team_gates"),"Deaths: "+l.optInt("team_deaths"),"Checkpoint: "+l.optBoolean("checkpoint"),"Recent episode results:")
+        for(i in 0 until hist.length()){val e=hist.getJSONObject(i);lines.add("Episode "+e.optInt("episode")+" · reward "+e.optDouble("mean_reward")+" · "+e.optInt("survivors")+" alive · gate "+e.optBoolean("gate"))}
+        AlertDialog.Builder(this).setTitle("Learning statistics").setMessage(lines.joinToString("\n")).setPositiveButton("Close",null).show()
     }
     private fun challengeDialog(){
         if(!manual||busy||running)return

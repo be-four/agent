@@ -31,7 +31,7 @@ communicate via the unassigned signal numbers 0-15, and when enabled via an
 unassigned pose number 0-7. Never send natural language, letters, character
 codes, or encodings of existing languages. Discover conventions through
 interaction. Private memory is yours only. Action JSON fields are actuators,
-not messages. No tools outside this world. One action per round. Return only
+not messages. No tools outside this world. One action per round. For a targeted interaction, dx/dz may move first, then the interaction executes if in range. Return only
 a JSON object with action, dx, dz, target, signal, gesture, memory.
 dx,dz are direction components -1..1; target is observed object/agent ID
 or empty. signal is a list of up to 6 integers. gesture is -1 (none)
@@ -118,7 +118,7 @@ def clamp(v, lo=0, hi=100):
     return max(lo, min(hi, v))
 
 class Experiment:
-    def __init__(self, cfg, directory, brain=gemini):
+    def __init__(self, cfg, directory, brain=gemini, journal=None, record_start=True):
         self.cfg = cfg
         self.brain = brain
         self.seed = int(cfg["seed"]) if cfg.get("seed") is not None else secrets.randbits(48)
@@ -126,7 +126,7 @@ class Experiment:
         self.root = Path(directory)
         self.root.mkdir(parents=True, exist_ok=True)
         self.run_id = str(time.time_ns())
-        self.log_path = self.root / ("run-" + self.run_id + ".jsonl")
+        self.log_path = journal or self.root / ("run-" + self.run_id + ".jsonl")
         self.tick = 0
         self.agents = []
         self.weather = {"source": "procedural", "temperature": 22, "rain": 0, "wind": 5}
@@ -142,12 +142,15 @@ class Experiment:
         self.resources = []
         self.relays = [{"id": "relay" + str(i+1), "x": x, "z": z, "kind": "relay"} for i,(x,z) in enumerate([(-22,-5),(22,-5),(0,23)])]
         self.shelter = {"id": "shelter", "kind": "shelter", "x": 0, "z": -23}
-        keys = cfg["keys"]
-        if len(keys) != 5 or any(not isinstance(k, str) or not k.strip() for k in keys) or len(set(keys)) != 5:
-            raise ValueError("Five distinct API keys required")
-        if len(cfg["models"]) != 5:
-            raise ValueError("Five models required")
-        self.models = [model_name(m) for m in cfg["models"]]
+        if cfg.get("engine") == "local":
+            self.models = ["local-ppo"]*5
+        else:
+            keys = cfg["keys"]
+            if len(keys) != 5 or any(not isinstance(k, str) or not k.strip() for k in keys) or len(set(keys)) != 5:
+                raise ValueError("Five distinct API keys required")
+            if len(cfg["models"]) != 5:
+                raise ValueError("Five models required")
+            self.models = [model_name(m) for m in cfg["models"]]
         for i in range(5):
             a = self.spawn(i, 1)
             if cfg.get("memory") == "persistent":
@@ -160,7 +163,7 @@ class Experiment:
             for i in range(n):
                 self.resources.append(dict(id=kind+str(i), kind=kind, x=round(self.rng.uniform(-44,44),2),
                                            z=round(self.rng.uniform(-44,44),2), quantity=self.rng.randint(2,6)))
-        self.record("start", {"seed": self.seed, "models": self.models,
+        if record_start: self.record("start", {"seed": self.seed, "models": self.models,
                               "settings": {k:v for k,v in cfg.items() if k not in ("keys", "models")}, "state": self.snapshot()})
 
     def spawn(self, i, gen, old=None):
@@ -267,7 +270,7 @@ class Experiment:
             a["pose"]=action["gesture"]
             a["memory"]=action["memory"]
             a["last"]=action["action"]
-            if action["action"]=="move":
+            if action["action"]=="move" or (action["action"] in ("gather","drink","eat","hold","assist","share") and action["target"] and (action["dx"] or action["dz"])):
                 scale=5/max(1,math.hypot(action["dx"],action["dz"]))
                 a["x"]=round(clamp(a["x"]+scale*action["dx"],-48,48),2)
                 a["z"]=round(clamp(a["z"]+scale*action["dz"],-48,48),2)
@@ -298,7 +301,7 @@ class Experiment:
             elif act=="assist" and close and obj.get("alive") and a["supplies"]>0:
                 a["supplies"]-=1; obj["health"]=clamp(obj["health"]+15); self.metrics["assists"]+=1
             elif act not in ("move","wait","rest"):
-                a["last"]="failed "+act
+                a["last"]="failed "+act+(": target not visible/available" if obj is None else ": distance "+str(round(dist(a,obj),2))+"m, range 3m or incompatible inventory")
         if len(held)==3 and not self.open:
             self.open=True; self.metrics["gate_openings"]+=1
         # Explicit restricted channel. Gesture is separately visible by local observation.
@@ -338,7 +341,7 @@ class Experiment:
                 p=self.root/("memory-"+str(i)+".txt"); tmp=p.with_suffix(".tmp")
                 tmp.write_text(self.agents[i]["memory"],encoding="utf-8"); tmp.replace(p)
         self.recent=([{"tick":self.tick,"hazard":self.hazard,"held":len(held),"signals":len(self.messages)}]+self.recent)[:12]
-        self.record("round", {"actions":{self.agents[i]["id"]:{k:v for k,v in d.items() if k!="memory"} for i,d in decisions.items()},
+        if self.cfg.get("log_rounds",True): self.record("round", {"actions":{self.agents[i]["id"]:{k:v for k,v in d.items() if k!="memory"} for i,d in decisions.items()},
                               "held":sorted(held),"state":self.snapshot()})
         if int(self.cfg.get("rounds",0))>0 and self.tick>=int(self.cfg["rounds"]):
             self.finished,self.reason=True,"Round limit reached"
@@ -362,10 +365,22 @@ class Experiment:
 EXPERIMENT=None
 def start(config, directory):
     global EXPERIMENT
-    EXPERIMENT=Experiment(json.loads(config),directory)
+    cfg=json.loads(config)
+    if cfg.get("engine")=="local":
+        from local_brain import LocalLab
+        cfg.pop("keys",None);cfg.pop("models",None)
+        EXPERIMENT=LocalLab(cfg,directory,Experiment)
+    else:
+        EXPERIMENT=Experiment(cfg,directory)
     return json.dumps(EXPERIMENT.snapshot())
 def step(images="{}"):
     return json.dumps(EXPERIMENT.step(json.loads(images)))
+def train_batch(count=32):
+    if not hasattr(EXPERIMENT,"batch"): raise ValueError("Local mode required")
+    return json.dumps(EXPERIMENT.batch(count))
+def checkpoint():
+    if hasattr(EXPERIMENT,"save"): EXPERIMENT.save()
+    return json.dumps(EXPERIMENT.snapshot())
 def challenge(hazard):
     EXPERIMENT.challenge(hazard)
     return json.dumps(EXPERIMENT.snapshot())
@@ -373,4 +388,5 @@ def journal_path():
     return str(EXPERIMENT.log_path)
 def close():
     global EXPERIMENT
+    if hasattr(EXPERIMENT,"close"): EXPERIMENT.close()
     EXPERIMENT=None

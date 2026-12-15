@@ -10,8 +10,8 @@ android {
         applicationId = "lab.neuralis"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "2.0.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     compileOptions {
@@ -23,7 +23,7 @@ android {
 chaquopy {
     defaultConfig {
         version = "3.11"
-        pip { install("certifi==2025.11.12") }
+        pip { install("certifi==2025.11.12"); install("numpy==1.26.2") }
     }
 }
 dependencies {

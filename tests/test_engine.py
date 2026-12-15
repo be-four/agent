@@ -62,6 +62,14 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(e.agents[0]["health"],96)
         cfg=config();cfg["seed"]=0
         self.assertEqual(Experiment(cfg,self.tmp.name).seed,0)
+    def test_combined_movement_and_interaction(self):
+        e=Experiment(config(),self.tmp.name)
+        a=e.agents[0];a.update(x=0,z=0)
+        e.resources=[dict(id="water0",kind="water",x=4,z=0,quantity=3)]
+        d=validate({"action":"drink","target":"water0","dx":.8,"dz":0},"symbols")
+        e.apply({0:d})
+        self.assertEqual(a["x"],4)
+        self.assertEqual(e.resources[0]["quantity"],2)
     def test_vision_missing_freezes(self):
         e=Experiment(config(vision=True),self.tmp.name,lambda *args: ({"action":"move","dx":1},5))
         e.step()
