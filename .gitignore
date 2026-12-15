@@ -1,0 +1,8 @@
+.gradle/
+**/build/
+local.properties
+graphics/node_modules/
+app/src/main/assets/vendor/
+__pycache__/
+*.pyc
+*.apk

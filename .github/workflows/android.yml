@@ -1,0 +1,50 @@
+name: NEURALIS Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Research engine regression tests
+        run: |
+          python -m unittest discover -s tests -v
+          python -m compileall -q app/src/main/python
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bundle local graphics engine
+        run: |
+          npm install --prefix graphics --no-audit --no-fund
+          npm run --prefix graphics bundle
+          node --input-type=module --check < app/src/main/assets/world.js
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Assemble debug APK
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Package and checksum
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/NEURALIS-0.1.0-debug.apk
+          cd dist
+          sha256sum NEURALIS-0.1.0-debug.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NEURALIS-0.1.0-debug
+          path: dist/
+          if-no-files-found: error
