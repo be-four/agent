@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private var destroyed = false
     private var vision = false
     private var local = true
+    private var engineId = "origin"
     private var accelerated = false
     private lateinit var engineChoice: Spinner
     private lateinit var learningChoice: Spinner
@@ -150,12 +151,12 @@ class MainActivity : Activity() {
         base.addView(text("01 / EXPERIMENT SETUP",12f,muted,true))
         base.addView(text("Five independent minds. One shared world.",19f,ink))
         gap(base,14)
-        val brainType=section(base,"01   Intelligence engine","Local brains train on this phone. No keys or Internet needed unless live weather is enabled.")
-        engineChoice=spinner("Local neural networks (offline)","Gemini comparison (online)")
-        learningChoice=spinner("Fresh training","Resume saved brains","Evaluate saved brains (frozen)")
+        val brainType=section(base,"01   Intelligence engine","ORIGIN uses pure Python planning and private symbolic memory. No AI keys or Internet needed unless live weather is enabled.")
+        engineChoice=spinner("ORIGIN · Pure Python (recommended)","Local neural PPO","Random baseline","Gemini comparison")
+        learningChoice=spinner("Fresh intelligence","Resume saved brains","Frozen evaluation")
         speedChoice=spinner("Fast training (32 rounds per batch)","Live 3D (one round at a time)")
         labeled(brainType,"Brain type",engineChoice);labeled(brainType,"Learning mode",learningChoice);labeled(brainType,"Training speed",speedChoice)
-        brainType.addView(text("Fresh training replaces the saved checkpoint when saved. Resume retains learned weights. Evaluation does not learn.",12f,muted))
+        brainType.addView(text("Fresh starts empty. Resume loads the selected engine checkpoint. Frozen evaluation prevents persistent vocabulary or weight changes.",12f,muted))
         val brains=section(base,"Gemini connections","Optional comparison only. Keys stay in memory.")
         for(i in 0..4) {
             brains.addView(text("CITIZEN 0"+(i+1),12f,mint,true))
@@ -171,10 +172,10 @@ class MainActivity : Activity() {
         engineChoice.onItemSelectedListener=object:AdapterView.OnItemSelectedListener{
             override fun onNothingSelected(p:AdapterView<*>?){}
             override fun onItemSelected(p:AdapterView<*>?,v:View?,position:Int,id:Long){
-                brains.visibility=if(position==1)View.VISIBLE else View.GONE
-                learningChoice.isEnabled=position==0; speedChoice.isEnabled=position==0
-                perception.isEnabled=position==1; if(position==0)perception.setSelection(1)
-                budget.isEnabled=position==1;delay.isEnabled=position==1;memory.isEnabled=position==1
+                brains.visibility=if(position==3)View.VISIBLE else View.GONE
+                learningChoice.isEnabled=position<2; speedChoice.isEnabled=position!=3
+                perception.isEnabled=position==3; if(position!=3)perception.setSelection(1)
+                budget.isEnabled=position==3;delay.isEnabled=position==3;memory.isEnabled=position==3
             }
         }
         val rules=section(base,"02   Research rules","Only model-issued actions can change a citizen. Numeric signals have no assigned meaning.")
@@ -236,7 +237,8 @@ class MainActivity : Activity() {
     private fun begin() {
         if(busy)return
         val keys=keyFields.map{it.text.toString().trim()}
-        local=engineChoice.selectedItemPosition==0
+        engineId=listOf("origin","local","random","gemini")[engineChoice.selectedItemPosition]
+        local=engineId!="gemini"
         accelerated=local&&speedChoice.selectedItemPosition==0
         if(!local&&(keys.any{it.isBlank()} || keys.toSet().size!=5)){message("Enter five distinct API keys");return}
         val models=modelFields.map{it.text.toString().trim()}
@@ -259,7 +261,7 @@ class MainActivity : Activity() {
         vision=!local&&perception.selectedItemPosition==0
         manual=interventionAllowed.isChecked
         interval=if(local) (if(accelerated) 60L else 1200L) else d*1000L
-        val config=JSONObject().put("engine",if(local)"local" else "gemini")
+        val config=JSONObject().put("engine",engineId)
             .put("local_mode",listOf("fresh","resume","evaluate")[learningChoice.selectedItemPosition])
         if(!local)config.put("keys",JSONArray(keys)).put("models",JSONArray(models))
         config
@@ -277,7 +279,7 @@ class MainActivity : Activity() {
                 val snapshot=JSONObject(module.callAttr("start",config.toString(),File(filesDir,"research").absolutePath).toString())
                 val path=module.callAttr("journal_path").toString()
                 runOnUiThread{busy=false;if(!destroyed){journal=path;latest=snapshot;showLive()}}
-            }catch(e:Exception){runOnUiThread{busy=false;message(if(local)"Could not create local experiment. For Resume/Evaluate, train and save a checkpoint first." else "Could not create experiment. Check model IDs and settings.")}}
+            }catch(e:Exception){runOnUiThread{busy=false;message(if(local)"Could not create local experiment. For Resume/Evaluate, create and save a matching checkpoint first." else "Could not create experiment. Check model IDs and settings.")}}
         }
     }
 
@@ -304,7 +306,7 @@ class MainActivity : Activity() {
                 if(!liveScreen||web!==view)return
                 view.evaluateJavascript("Boolean(window.neuralis && window.neuralis.ready)") { value ->
                     ready=value=="true"
-                    if(ready){ render();setRendering(!(local&&accelerated&&running));status?.text=if(running&&local&&accelerated)"Fast training · graphics paused" else if(local)"Paused · local neural brains ready" else "Paused · Gemini ready" }
+                    if(ready){ render();setRendering(!(local&&accelerated&&running));status?.text=if(running&&local&&accelerated)"Fast training · graphics paused" else if(local)"Paused · "+engineId.uppercase()+" ready" else "Paused · Gemini ready" }
                     else status?.text="3D renderer not ready. Check WebGL2 / Android System WebView."
                     syncControls()
                 }
@@ -334,7 +336,7 @@ class MainActivity : Activity() {
         if(local){
             val learnRow=row()
             saveButton=button("Save brains"){saveBrains()};addButton(learnRow,saveButton!!)
-            addButton(learnRow,button("Training stats"){learningStats()});base.addView(learnRow)
+            addButton(learnRow,button("Brain details"){learningStats()});base.addView(learnRow)
         }else saveButton=null
         var expanded=false
         val expand=button("Expand"){ }
@@ -358,6 +360,13 @@ class MainActivity : Activity() {
         summary?.text="Round "+latest.optInt("tick")+"   ·   "+alive+"/5 alive   ·   Shelter "+gate+
             "\n"+latest.optString("hazard").uppercase()+"  /  "+latest.optJSONObject("weather")?.optString("source")+"   ·   "+m.optInt("signals")+" signals   ·   "+m.optInt("calls")+" calls"
         val lines=mutableListOf<String>()
+        val origin=latest.optJSONObject("origin")
+        if(origin!=null){
+            summary?.text=engineId.uppercase()+" · Step "+latest.optInt("tick")+" · Episode "+origin.optInt("episode")+" · "+alive+"/5 alive\n"+origin.optInt("grounded")+" grounded associations · "+origin.optInt("plans")+" plans · Shelter "+gate
+            lines.add("Symbols invented "+origin.optInt("inventions")+" · interpretations "+origin.optInt("interpreted"))
+            val bs=origin.optJSONArray("brains")?:JSONArray()
+            for(i in 0 until bs.length()){val b=bs.getJSONObject(i);lines.add("0"+(i+1)+" · "+b.optString("goal")+" · "+b.optInt("symbols")+" symbols")}
+        }
         val learn=latest.optJSONObject("learning")
         if(learn!=null){
             summary?.text="Step "+latest.optInt("tick")+" · Episode "+learn.optInt("episode")+" · "+alive+"/5 alive\nMean reward "+learn.optDouble("mean_reward")+" · "+learn.optInt("updates")+" updates · Shelter "+gate
@@ -380,7 +389,7 @@ class MainActivity : Activity() {
         runButton?.text=if(running)"Pause" else "Run"
         runButton?.isEnabled=running||(!busy&&!done&&(ready||local))
         stepButton?.isEnabled=!running&&!busy&&!done&&(ready||local)
-        saveButton?.isEnabled=!busy&&!running&&latest.optJSONObject("learning")?.optBoolean("training")==true
+        saveButton?.isEnabled=!busy&&!running&&(latest.optJSONObject("learning")?.optBoolean("training")==true||latest.optJSONObject("origin")?.optBoolean("training")==true)
         intervention?.isEnabled=manual&&!busy&&!running&&!done
         backButton?.isEnabled=!busy
     }
@@ -390,7 +399,7 @@ class MainActivity : Activity() {
     private fun turn() {
         if(busy||(!ready&&!local)||!liveScreen||latest.optBoolean("finished"))return
         handler.removeCallbacks(next);busy=true;syncControls()
-        status?.text=if(local)"Training local policies…" else "Waiting for five independent model decisions…"
+        status?.text=if(local)"Executing "+engineId.uppercase()+" agents…" else "Waiting for five independent model decisions…"
         if(vision){
             web?.evaluateJavascript("window.neuralis.capture()") { raw ->
                 if(destroyed||!liveScreen)return@evaluateJavascript
@@ -419,11 +428,19 @@ class MainActivity : Activity() {
         if(!local||busy||running)return
         busy=true;syncControls()
         executor.execute{
-            try{val s=JSONObject(py().callAttr("checkpoint").toString());runOnUiThread{busy=false;latest=s;render();message("Neural checkpoint saved")}}
+            try{val s=JSONObject(py().callAttr("checkpoint").toString());runOnUiThread{busy=false;latest=s;render();message("Brain checkpoint saved")}}
             catch(e:Exception){runOnUiThread{busy=false;syncControls();message("Checkpoint failed")}}
         }
     }
     private fun learningStats(){
+        val o=latest.optJSONObject("origin")
+        if(o!=null){
+            val lines=mutableListOf("Engine: "+o.optString("engine"),"Episodes: "+o.optInt("completed_episodes"),"Plans: "+o.optInt("plans"),"Grounded associations: "+o.optInt("grounded"),"Interpretations: "+o.optInt("interpreted"),"Agreement: "+(if(o.isNull("agreement"))"insufficient evidence" else o.optString("agreement"))+" ("+o.optInt("agreement_pairs")+" pairs)", "Shelter openings: "+o.optInt("team_gates"))
+            val brains=o.optJSONArray("brains")?:JSONArray()
+            for(i in 0 until brains.length()){val b=brains.getJSONObject(i);lines.add("\nCITIZEN "+(i+1)+" · "+b.optString("goal")+"\nPlan: "+b.optJSONArray("plan")+"\nPrivate lexicon: "+b.optJSONObject("lexicon")+"\nRemembered objects: "+b.optInt("memory"))}
+            val sc=ScrollView(this);val t=text(lines.joinToString("\n"),13f,ink);t.setPadding(dp(18),dp(12),dp(18),dp(12));sc.addView(t)
+            AlertDialog.Builder(this).setTitle("ORIGIN research observer").setView(sc).setPositiveButton("Close",null).show();return
+        }
         val l=latest.optJSONObject("learning")?:return
         val hist=l.optJSONArray("reward_history")?:JSONArray()
         val lines=mutableListOf("Parameters / brain: "+l.optInt("parameters"),"Completed episodes: "+l.optInt("completed_episodes"),"Policy updates: "+l.optInt("updates"),"Shelter openings: "+l.optInt("team_gates"),"Deaths: "+l.optInt("team_deaths"),"Checkpoint: "+l.optBoolean("checkpoint"),"Recent episode results:")

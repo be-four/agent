@@ -142,8 +142,8 @@ class Experiment:
         self.resources = []
         self.relays = [{"id": "relay" + str(i+1), "x": x, "z": z, "kind": "relay"} for i,(x,z) in enumerate([(-22,-5),(22,-5),(0,23)])]
         self.shelter = {"id": "shelter", "kind": "shelter", "x": 0, "z": -23}
-        if cfg.get("engine") == "local":
-            self.models = ["local-ppo"]*5
+        if cfg.get("engine") in ("local","origin","random"):
+            self.models = [cfg["engine"]]*5
         else:
             keys = cfg["keys"]
             if len(keys) != 5 or any(not isinstance(k, str) or not k.strip() for k in keys) or len(set(keys)) != 5:
@@ -198,6 +198,11 @@ class Experiment:
                   if dist(a,r)<=16 and r.get("quantity",1)>0]
         others = [{k:b[k] for k in ("id","x","z","health","alive","pose")} for b in self.agents
                   if b is not a and dist(a,b)<=12]
+        if self.cfg.get("engine") in ("origin","random"):
+            # Only visible physical actions, never private plans or symbol meanings.
+            for p in others:
+                b=next(b for b in self.agents if b["id"]==p["id"])
+                p["last"]=b["last"];p["last_target"]=b.get("last_target","")
         return dict(round=self.tick, self_state={k:a[k] for k in ("id","x","z","health","energy","water","food","supplies","generation")},
                     world_bounds=[-48,48], nearby=nearby, citizens=others, inbox=a["inbox"][-16:],
                     private_memory=a["memory"], previous_result=a["last"], weather=self.weather,
@@ -270,6 +275,7 @@ class Experiment:
             a["pose"]=action["gesture"]
             a["memory"]=action["memory"]
             a["last"]=action["action"]
+            a["last_target"]=action["target"]
             if action["action"]=="move" or (action["action"] in ("gather","drink","eat","hold","assist","share") and action["target"] and (action["dx"] or action["dz"])):
                 scale=5/max(1,math.hypot(action["dx"],action["dz"]))
                 a["x"]=round(clamp(a["x"]+scale*action["dx"],-48,48),2)
@@ -319,7 +325,7 @@ class Experiment:
             if control!="silenced":
                 for j,b in enumerate(self.agents):
                     if i!=j and b["alive"]:
-                        b["inbox"]=(b["inbox"]+[{"from":msg["from"],"signal":delivered}])[-16:]
+                        b["inbox"]=(b["inbox"]+[{"from":msg["from"],"signal":delivered,"round":self.tick}])[-16:]
                         self.metrics["delivered"]+=1
         # Physiology advances only for agents with a valid decision; disconnected citizens freeze.
         for i,a in enumerate(self.agents):
@@ -370,6 +376,10 @@ def start(config, directory):
         from local_brain import LocalLab
         cfg.pop("keys",None);cfg.pop("models",None)
         EXPERIMENT=LocalLab(cfg,directory,Experiment)
+    elif cfg.get("engine") in ("origin","random"):
+        from origin_brain import OriginLab
+        cfg.pop("keys",None);cfg.pop("models",None)
+        EXPERIMENT=OriginLab(cfg,directory,Experiment)
     else:
         EXPERIMENT=Experiment(cfg,directory)
     return json.dumps(EXPERIMENT.snapshot())
